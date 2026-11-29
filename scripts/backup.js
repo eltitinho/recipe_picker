@@ -17,6 +17,10 @@ function backupDb(sourcePath, destName) {
 }
 
 fs.mkdirSync(path.join(backupDir, 'users'), { recursive: true });
+// Les copies contiennent des hashes de mots de passe : jamais lisibles par
+// d'autres (le cron tourne avec l'umask 022 par défaut, hors systemd).
+fs.chmodSync(backupDir, 0o700);
+fs.chmodSync(path.join(backupDir, 'users'), 0o700);
 
 let count = 0;
 if (backupDb(path.join(dataDir, 'app.db'), 'app.db')) count++;
@@ -27,6 +31,11 @@ if (fs.existsSync(usersDir)) {
   for (const file of fs.readdirSync(usersDir).filter((f) => f.endsWith('.db'))) {
     if (backupDb(path.join(usersDir, file), path.join('users', file))) count++;
   }
+}
+
+for (const file of fs.readdirSync(backupDir, { recursive: true })) {
+  const full = path.join(backupDir, file);
+  if (fs.statSync(full).isFile()) fs.chmodSync(full, 0o600);
 }
 
 if (count === 0) {
