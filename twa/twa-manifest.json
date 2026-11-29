@@ -8,8 +8,8 @@
   "themeColorDark": "#5F100B",
   "navigationColor": "#A82118",
   "navigationColorDark": "#5F100B",
-  "navigationDividerColor": "#00000000",
-  "navigationDividerColorDark": "#00000000",
+  "navigationDividerColor": "#000000",
+  "navigationDividerColorDark": "#000000",
   "backgroundColor": "#A82118",
   "enableNotifications": false,
   "startUrl": "/",
@@ -20,21 +20,25 @@
     "path": "./android.keystore",
     "alias": "android"
   },
-  "appVersion": "1.0.0",
-  "appVersionCode": 1,
+  "appVersionName": "Y",
+  "appVersionCode": 3,
   "shortcuts": [],
   "generatorApp": "bubblewrap-cli",
   "webManifestUrl": "https://mbarque.space/manifest.webmanifest",
   "fallbackType": "customtabs",
   "features": {},
-  "alphaDependencies": { "enabled": false },
+  "alphaDependencies": {
+    "enabled": false
+  },
   "enableSiteSettingsShortcut": true,
   "isChromeOSOnly": false,
   "isMetaQuest": false,
   "fullScopeUrl": "https://mbarque.space/",
-  "minSdkVersion": 21,
+  "minSdkVersion": 24,
   "orientation": "portrait",
   "fingerprints": [],
   "additionalTrustedOrigins": [],
-  "retainedBundles": []
+  "retainedBundles": [],
+  "displayOverride": [],
+  "appVersion": "Y"
 }
