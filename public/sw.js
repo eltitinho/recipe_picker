@@ -2,7 +2,7 @@
  * Coquille statique en cache (lancement instantané), /api/* toujours en réseau.
  * Incrémenter VERSION à chaque déploiement qui change les assets statiques.
  */
-const VERSION = 'chez-mamie-v2';
+const VERSION = 'chez-mamie-v3';
 const SHELL = [
   '/',
   '/index.html',

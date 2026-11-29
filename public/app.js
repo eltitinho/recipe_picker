@@ -141,6 +141,42 @@ document.querySelector('.user-menu [data-tab]').onclick = (e) => {
   closeUserMenu();
 };
 
+// --- Swipe horizontal entre onglets (mobile tactile uniquement) ---
+
+(function initSwipeTabs() {
+  if (!window.matchMedia('(max-width: 640px)').matches || !('ontouchstart' in window)) return;
+  const order = ['tab-my-recipes', 'tab-catalog', 'tab-add-recipe', 'tab-shopping'];
+  let startX = 0;
+  let startY = 0;
+  let tracking = false;
+
+  document.addEventListener('touchstart', (e) => {
+    // Un seul doigt, en évitant les bords (geste « retour » du système).
+    tracking = e.touches.length === 1
+      && e.touches[0].clientX > 30
+      && e.touches[0].clientX < window.innerWidth - 30;
+    if (tracking) {
+      startX = e.touches[0].clientX;
+      startY = e.touches[0].clientY;
+    }
+  }, { passive: true });
+
+  document.addEventListener('touchend', (e) => {
+    if (!tracking) return;
+    tracking = false;
+    const dx = e.changedTouches[0].clientX - startX;
+    const dy = e.changedTouches[0].clientY - startY;
+    // Balayage franchement horizontal, sans voler le scroll vertical.
+    if (Math.abs(dx) < 70 || Math.abs(dx) < Math.abs(dy) * 1.5) return;
+    const activeChip = document.querySelector('nav.tabs .chip.active[data-tab]');
+    const idx = activeChip ? order.indexOf(activeChip.dataset.tab) : -1;
+    if (idx === -1) return;
+    const nextId = dx < 0 ? order[idx + 1] : order[idx - 1];
+    const nextChip = nextId && document.querySelector(`nav.tabs .chip[data-tab="${nextId}"]`);
+    if (nextChip) nextChip.click();
+  }, { passive: true });
+})();
+
 // --- Utilitaires ---
 
 function groupByCategory(ingredients) {
