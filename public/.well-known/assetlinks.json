@@ -1,0 +1,8 @@
+[{
+  "relation": ["delegate_permission/common.handle_all_urls"],
+  "target": {
+    "namespace": "android_app",
+    "package_name": "space.mbarque.chezmamie",
+    "sha256_cert_fingerprints": ["75:B1:EB:F1:01:5A:B9:66:2E:32:E2:44:25:96:92:B9:70:FE:DA:CD:CC:75:23:36:B8:49:22:95:26:F7:99:1D"]
+  }
+}]

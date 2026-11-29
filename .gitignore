@@ -2,3 +2,9 @@ node_modules/
 data/
 .opencode/
 AGENTS.md
+twa/android.keystore
+twa/KEYSTORE_PASSWORDS.txt
+twa/app/build/
+twa/.gradle/
+twa/build/
+twa/local.properties
