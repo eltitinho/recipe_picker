@@ -51,10 +51,16 @@ function showAuth() {
   document.getElementById('app-screen').hidden = true;
 }
 
-async function showApp(username) {
+// L'utilisateur courant est-il mamie (admin) ? Pilote l'affichage des
+// actions réservées (publier au catalogue, gérer les ingrédients).
+let isUserAdmin = false;
+
+async function showApp(username, admin = false) {
+  isUserAdmin = admin;
   document.getElementById('auth-screen').hidden = true;
   document.getElementById('app-screen').hidden = false;
   document.getElementById('current-user').textContent = `👤 ${username}`;
+  document.getElementById('ingredient-form').hidden = !admin;
   await Promise.all([loadCategories(), loadStepCatalog()]);
   refreshAll();
 }
@@ -68,7 +74,7 @@ document.getElementById('login-form').onsubmit = async (e) => {
       username: document.getElementById('login-username').value,
       password: document.getElementById('login-password').value,
     });
-    showApp(user.username);
+    showApp(user.username, user.admin);
   } catch (err) {
     error.textContent = err.message;
   }
@@ -83,7 +89,7 @@ document.getElementById('register-form').onsubmit = async (e) => {
       username: document.getElementById('register-username').value,
       password: document.getElementById('register-password').value,
     });
-    showApp(user.username);
+    showApp(user.username, user.admin);
   } catch (err) {
     error.textContent = err.message;
   }
@@ -579,7 +585,9 @@ function renderCatalogRecipes() {
   const container = document.getElementById('catalog-recipes');
   container.innerHTML = '';
   if (catalogCache.length === 0) {
-    const empty = el('p', 'Le catalogue est vide. Publie une recette avec la case "Publier dans le catalogue" !');
+    const empty = el('p', isUserAdmin
+      ? 'Le catalogue est vide. Publie une recette avec la case "Publier dans le catalogue" !'
+      : 'Le catalogue est vide pour l\'instant. Mamie n\'a encore rien publié !');
     empty.className = 'picker-empty';
     container.append(empty);
     return;
@@ -637,13 +645,15 @@ async function refreshIngredients() {
       const tag = el('span');
       tag.className = 'tag';
       tag.append(el('span', ing.name));
-      const btn = el('button', '✕');
-      btn.className = 'delete';
-      btn.onclick = async () => {
-        await api.delete(`/api/ingredients/${ing.id}`);
-        refreshAll();
-      };
-      tag.append(btn);
+      if (isUserAdmin) {
+        const btn = el('button', '✕');
+        btn.className = 'delete';
+        btn.onclick = async () => {
+          await api.delete(`/api/ingredients/${ing.id}`);
+          refreshAll();
+        };
+        tag.append(btn);
+      }
       tags.append(tag);
     }
     list.append(tags);
@@ -723,7 +733,7 @@ let editingRecipeId = null;
 function setFormMode(edit) {
   document.getElementById('recipe-form-title').textContent = edit ? 'Modifier la recette' : 'Ajouter une recette';
   document.getElementById('recipe-submit-btn').textContent = edit ? 'Enregistrer les modifications' : 'Ajouter la recette';
-  document.getElementById('recipe-publish-row').hidden = edit;
+  document.getElementById('recipe-publish-row').hidden = edit || !isUserAdmin;
   document.getElementById('recipe-cancel-btn').hidden = !edit;
 }
 
@@ -843,7 +853,7 @@ function refreshAll() {
 (async () => {
   try {
     const me = await api.get('/api/auth/me');
-    showApp(me.username);
+    showApp(me.username, me.admin);
   } catch {
     showAuth();
   }

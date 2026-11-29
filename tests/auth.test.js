@@ -3,7 +3,7 @@ import { createHmac } from 'node:crypto';
 import { createUsersDb } from '../src/db.js';
 import {
   hashPassword, verifyPassword, register, login,
-  createToken, verifyToken,
+  createToken, verifyToken, isAdmin,
 } from '../src/auth.js';
 import { createApp } from '../src/server.js';
 
@@ -91,6 +91,18 @@ describe('jetons de session', () => {
     const payload = Buffer.from(JSON.stringify({ u: '../../app', exp: Date.now() + 10000 })).toString('base64url');
     const sig = createHmac('sha256', SECRET).update(payload).digest('base64url');
     expect(verifyToken(`${payload}.${sig}`, SECRET)).toBeNull();
+  });
+});
+
+describe('isAdmin (garde du catalogue)', () => {
+  it('est vrai uniquement pour le compte ADMIN_USERNAME', () => {
+    expect(isAdmin('kristian', 'kristian')).toBe(true);
+    expect(isAdmin('kixsou97', 'kristian')).toBe(false);
+  });
+
+  it('est faux pour tout le monde si ADMIN_USERNAME est absent (fail-closed)', () => {
+    expect(isAdmin('kristian', undefined)).toBe(false);
+    expect(isAdmin('kristian', '')).toBe(false);
   });
 });
 

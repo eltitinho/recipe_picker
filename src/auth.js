@@ -49,6 +49,14 @@ export function login(usersDb, username, password) {
   return { username: user.username };
 }
 
+// --- Admin (gardien du catalogue partagé) ---
+
+// Sans ADMIN_USERNAME défini, PERSONNE n'est admin (fail-closed) :
+// le catalogue devient en lecture seule pour tout le monde.
+export function isAdmin(username, adminName = process.env.ADMIN_USERNAME) {
+  return Boolean(adminName) && username === adminName;
+}
+
 // --- Jetons de session (cookie signé HMAC, stateless) ---
 
 export function createToken(username, secret, maxAgeMs = SESSION_MAX_AGE_MS) {

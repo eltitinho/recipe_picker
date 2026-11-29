@@ -10,7 +10,7 @@ import {
 } from './recipes.js';
 import { CATEGORIES, seedIfEmpty } from './seed.js';
 import { STEP_ACTIONS, UTENSILS } from './steps.js';
-import { register, login, readSession, sessionCookieHeader, clearSessionCookieHeader } from './auth.js';
+import { register, login, readSession, sessionCookieHeader, clearSessionCookieHeader, isAdmin } from './auth.js';
 import { saveImage } from './images.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -42,7 +42,7 @@ export function createApp(manager, secret = process.env.SESSION_SECRET || DEV_SE
     try {
       const user = register(manager.users, req.body.username, req.body.password);
       res.setHeader('Set-Cookie', sessionCookieHeader(user.username, secret));
-      res.status(201).json(user);
+      res.status(201).json({ ...user, admin: isAdmin(user.username) });
     } catch (err) {
       handleError(res, err);
     }
@@ -54,7 +54,7 @@ export function createApp(manager, secret = process.env.SESSION_SECRET || DEV_SE
       return res.status(401).json({ error: 'Nom d\'utilisateur ou mot de passe incorrect' });
     }
     res.setHeader('Set-Cookie', sessionCookieHeader(user.username, secret));
-    res.json(user);
+    res.json({ ...user, admin: isAdmin(user.username) });
   });
 
   app.post('/api/auth/logout', (req, res) => {
@@ -66,7 +66,7 @@ export function createApp(manager, secret = process.env.SESSION_SECRET || DEV_SE
     if (!req.username) {
       return res.status(401).json({ error: 'Non connecté' });
     }
-    res.json({ username: req.username });
+    res.json({ username: req.username, admin: isAdmin(req.username) });
   });
 
   // --- Tout le reste de l'API exige une session ---
@@ -78,13 +78,23 @@ export function createApp(manager, secret = process.env.SESSION_SECRET || DEV_SE
     next();
   });
 
+  // Les écritures sur le catalogue partagé (ingrédients + recettes publiques)
+  // sont réservées à l'admin (ADMIN_USERNAME) — n'importe quel inscrit ne doit
+  // pas pouvoir vider « Les recettes de mamie ».
+  const requireAdmin = (req, res, next) => {
+    if (!isAdmin(req.username)) {
+      return res.status(403).json({ error: 'Réservé à mamie' });
+    }
+    next();
+  };
+
   // --- Ingrédients (catalogue partagé) ---
 
   app.get('/api/ingredients', (req, res) => {
     res.json(listIngredients(manager.catalog));
   });
 
-  app.post('/api/ingredients', (req, res) => {
+  app.post('/api/ingredients', requireAdmin, (req, res) => {
     try {
       res.status(201).json(addIngredient(manager.catalog, req.body.name, req.body.category, req.body.defaultUnit));
     } catch (err) {
@@ -92,7 +102,7 @@ export function createApp(manager, secret = process.env.SESSION_SECRET || DEV_SE
     }
   });
 
-  app.delete('/api/ingredients/:id', (req, res) => {
+  app.delete('/api/ingredients/:id', requireAdmin, (req, res) => {
     if (deleteIngredient(manager.catalog, Number(req.params.id))) {
       res.status(204).end();
     } else {
@@ -127,7 +137,7 @@ export function createApp(manager, secret = process.env.SESSION_SECRET || DEV_SE
     res.json(listRecipes(manager.catalog));
   });
 
-  app.post('/api/catalog/recipes', (req, res) => {
+  app.post('/api/catalog/recipes', requireAdmin, (req, res) => {
     try {
       res.status(201).json(addRecipe(manager.catalog, req.body));
     } catch (err) {
@@ -135,7 +145,7 @@ export function createApp(manager, secret = process.env.SESSION_SECRET || DEV_SE
     }
   });
 
-  app.delete('/api/catalog/recipes/:id', (req, res) => {
+  app.delete('/api/catalog/recipes/:id', requireAdmin, (req, res) => {
     if (deleteRecipe(manager.catalog, Number(req.params.id))) {
       res.status(204).end();
     } else {
