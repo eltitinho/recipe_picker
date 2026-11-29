@@ -15,7 +15,12 @@ import { saveImage } from './images.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 
-export function createApp(manager, secret = process.env.SESSION_SECRET || 'dev-secret-change-me') {
+const DEV_SECRET = 'dev-secret-change-me';
+
+export function createApp(manager, secret = process.env.SESSION_SECRET || DEV_SECRET) {
+  if (secret === DEV_SECRET && process.env.NODE_ENV === 'production') {
+    throw new Error('SESSION_SECRET est obligatoire en production : le secret de développement ne doit jamais servir en prod.');
+  }
   const app = express();
   app.use(express.json({ limit: '6mb' })); // marge pour les images en base64
   app.use(express.static(path.join(__dirname, '..', 'public')));

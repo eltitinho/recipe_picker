@@ -1,9 +1,11 @@
 import { describe, it, expect, beforeEach } from 'vitest';
+import { createHmac } from 'node:crypto';
 import { createUsersDb } from '../src/db.js';
 import {
   hashPassword, verifyPassword, register, login,
   createToken, verifyToken,
 } from '../src/auth.js';
+import { createApp } from '../src/server.js';
 
 const SECRET = 'test-secret';
 let db;
@@ -82,5 +84,45 @@ describe('jetons de session', () => {
   it('rejette un jeton expiré', () => {
     const token = createToken('kristian', SECRET, -1000);
     expect(verifyToken(token, SECRET)).toBeNull();
+  });
+
+  it('rejette un jeton signé valide mais au username malveillant (path traversal)', () => {
+    // Même correctement signé (secret connu), un « u » hors USERNAME_RE est refusé.
+    const payload = Buffer.from(JSON.stringify({ u: '../../app', exp: Date.now() + 10000 })).toString('base64url');
+    const sig = createHmac('sha256', SECRET).update(payload).digest('base64url');
+    expect(verifyToken(`${payload}.${sig}`, SECRET)).toBeNull();
+  });
+});
+
+describe('secret en production', () => {
+  function withEnv(nodeEnv, secret, fn) {
+    const oldNodeEnv = process.env.NODE_ENV;
+    const oldSecret = process.env.SESSION_SECRET;
+    if (nodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = nodeEnv;
+    if (secret === undefined) delete process.env.SESSION_SECRET; else process.env.SESSION_SECRET = secret;
+    try {
+      fn();
+    } finally {
+      if (oldNodeEnv === undefined) delete process.env.NODE_ENV; else process.env.NODE_ENV = oldNodeEnv;
+      if (oldSecret === undefined) delete process.env.SESSION_SECRET; else process.env.SESSION_SECRET = oldSecret;
+    }
+  }
+
+  it('refuse de démarrer sans SESSION_SECRET quand NODE_ENV=production', () => {
+    withEnv('production', undefined, () => {
+      expect(() => createApp({ memory: true })).toThrow(/SESSION_SECRET/);
+    });
+  });
+
+  it('démarre avec un secret fourni même en production', () => {
+    withEnv('production', 'vrai-secret-prod', () => {
+      expect(() => createApp({ memory: true })).not.toThrow();
+    });
+  });
+
+  it('démarre avec le secret de développement hors production', () => {
+    withEnv('test', undefined, () => {
+      expect(() => createApp({ memory: true })).not.toThrow();
+    });
   });
 });

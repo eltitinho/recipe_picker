@@ -66,7 +66,9 @@ export function verifyToken(token, secret) {
   if (sigBuf.length !== expectedBuf.length || !timingSafeEqual(sigBuf, expectedBuf)) return null;
   try {
     const data = JSON.parse(Buffer.from(payload, 'base64url').toString());
-    if (!data.u || data.exp < Date.now()) return null;
+    // Défense en profondeur : un username invalide (ex. « ../../app ») ne doit
+    // jamais atteindre getUserDb, même avec un jeton correctement signé.
+    if (typeof data.u !== 'string' || !USERNAME_RE.test(data.u) || data.exp < Date.now()) return null;
     return data.u;
   } catch {
     return null;
