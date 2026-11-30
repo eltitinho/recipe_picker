@@ -9,6 +9,10 @@ import {
   saveRecipe, unsaveRecipe, listSavedRecipeIds,
 } from './recipes.js';
 import { CATEGORIES, seedIfEmpty } from './seed.js';
+import {
+  getPantry, setPantry, getShopping, setShoppingSelection,
+  saveShoppingItems, setShoppingItemChecked,
+} from './pantry.js';
 import { STEP_ACTIONS, UTENSILS } from './steps.js';
 import { register, login, readSession, sessionCookieHeader, clearSessionCookieHeader, isAdmin } from './auth.js';
 import { saveImage } from './images.js';
@@ -220,6 +224,57 @@ export function createApp(manager, secret = process.env.SESSION_SECRET || DEV_SE
     const userDb = manager.getUserDb(req.username);
     unsaveRecipe(userDb, Number(req.params.catalogId));
     res.status(204).end();
+  });
+
+  // --- Caverne (ingrédients dispos, base personnelle) ---
+
+  app.get('/api/my/pantry', (req, res) => {
+    res.json({ ingredientIds: getPantry(manager.getUserDb(req.username)) });
+  });
+
+  app.put('/api/my/pantry', (req, res) => {
+    try {
+      const ids = setPantry(manager.getUserDb(req.username), req.body.ingredientIds, manager.catalog);
+      res.json({ ingredientIds: ids });
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  // --- Liste de courses persistante (base personnelle) ---
+
+  app.get('/api/my/shopping', (req, res) => {
+    res.json(getShopping(manager.getUserDb(req.username)));
+  });
+
+  app.put('/api/my/shopping/selection', (req, res) => {
+    try {
+      setShoppingSelection(manager.getUserDb(req.username), req.body.selection);
+      res.status(204).end();
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  app.put('/api/my/shopping/items', (req, res) => {
+    try {
+      saveShoppingItems(manager.getUserDb(req.username), req.body.items);
+      res.status(204).end();
+    } catch (err) {
+      handleError(res, err);
+    }
+  });
+
+  app.patch('/api/my/shopping/items/:ingredientId', (req, res) => {
+    try {
+      if (setShoppingItemChecked(manager.getUserDb(req.username), req.params.ingredientId, req.body.checked)) {
+        res.status(204).end();
+      } else {
+        res.status(404).json({ error: 'Ingrédient introuvable dans la liste' });
+      }
+    } catch (err) {
+      handleError(res, err);
+    }
   });
 
   return app;

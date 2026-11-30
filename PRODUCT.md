@@ -49,8 +49,12 @@ Fonctionnalités confirmées (état actuel du code) :
   du catalogue fixe), images (URL externe ou upload 4 Mo), portions
   (`servings`), publication vers le catalogue.
 - Import Marmiton vers le catalogue + backfill images/portions.
-- Sélection de recettes par ingrédients disponibles ; liste de courses
-  calculée côté client.
+- Caverne persistante (« La caverne de mamie baba ») : ingrédients dispos
+  mémorisés par utilisateur ; recettes réalisables badgées et remontées dans
+  « Mes plats ».
+- Liste de courses calculée côté client puis persistée (sélection de
+  recettes, items, coches) ; les ingrédients de la caverne sont déduits dans
+  une section « Déjà dans la caverne » pré-cochée.
 
 Stack actuel (fait d'implémentation) : Node ≥ 22.5 + Express, `node:sqlite`
 sans aucune dépendance native (better-sqlite3 ne compile pas sur la machine

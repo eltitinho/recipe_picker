@@ -21,6 +21,7 @@ const api = {
   get: (path) => request('GET', path),
   post: (path, body) => request('POST', path, body),
   put: (path, body) => request('PUT', path, body),
+  patch: (path, body) => request('PATCH', path, body),
   delete: (path) => request('DELETE', path),
 };
 
@@ -39,6 +40,11 @@ let myRecipes = { created: [], saved: [], savedIds: [] };
 // Sélection du formulaire de recette : Map(id -> { name, quantity, unit })
 // Vit en dehors du DOM pour survivre au filtrage/recherche.
 const recipeSelection = new Map();
+
+// Caverne de mamie baba : ids d'ingrédients dispos, persistés côté serveur.
+let pantryIds = new Set();
+// État persisté de l'onglet courses (sélection + liste générée).
+let shoppingStore = { selection: [], items: [] };
 
 function normalize(str) {
   return str.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '');
@@ -61,7 +67,7 @@ async function showApp(username, admin = false) {
   document.getElementById('app-screen').hidden = false;
   document.getElementById('current-user').textContent = `👤 ${username}`;
   document.getElementById('ingredient-form').hidden = !admin;
-  await Promise.all([loadCategories(), loadStepCatalog()]);
+  await Promise.all([loadCategories(), loadStepCatalog(), loadPantry(), loadShopping()]);
   refreshAll();
 }
 
@@ -145,7 +151,7 @@ document.querySelector('.user-menu [data-tab]').onclick = (e) => {
 
 (function initSwipeTabs() {
   if (!window.matchMedia('(max-width: 640px)').matches || !('ontouchstart' in window)) return;
-  const order = ['tab-my-recipes', 'tab-catalog', 'tab-add-recipe', 'tab-shopping'];
+  const order = ['tab-my-recipes', 'tab-pantry', 'tab-catalog', 'tab-add-recipe', 'tab-shopping'];
   let startX = 0;
   let startY = 0;
   let tracking = false;
@@ -209,6 +215,98 @@ async function loadCategories() {
   }
   filter.onchange = renderIngredientPicker;
   document.getElementById('ingredient-search').oninput = renderIngredientPicker;
+
+  const pantryFilter = document.getElementById('pantry-filter');
+  pantryFilter.innerHTML = '';
+  const pantryAll = el('option', 'Toutes les catégories');
+  pantryAll.value = '';
+  pantryFilter.append(pantryAll);
+  for (const cat of categories) {
+    const option = el('option', cat);
+    option.value = cat;
+    pantryFilter.append(option);
+  }
+  pantryFilter.onchange = renderPantryPicker;
+  document.getElementById('pantry-search').oninput = renderPantryPicker;
+}
+
+// --- Caverne de mamie baba (ingrédients dispos, persistés) ---
+
+async function loadPantry() {
+  const data = await api.get('/api/my/pantry');
+  pantryIds = new Set(data.ingredientIds);
+}
+
+let pantrySaveTimer = null;
+function schedulePantrySave() {
+  clearTimeout(pantrySaveTimer);
+  pantrySaveTimer = setTimeout(() => {
+    api.put('/api/my/pantry', { ingredientIds: [...pantryIds] })
+      .then(() => refreshMyRecipes()) // les badges « Réalisable » en dépendent
+      .catch((err) => console.error('Sauvegarde caverne :', err));
+  }, 400);
+}
+
+function renderPantryPicker() {
+  const container = document.getElementById('pantry-checkboxes');
+  const search = normalize(document.getElementById('pantry-search').value.trim());
+  const categoryFilter = document.getElementById('pantry-filter').value;
+
+  const visible = allIngredients.filter((ing) =>
+    (!search || normalize(ing.name).includes(search)) &&
+    (!categoryFilter || ing.category === categoryFilter)
+  );
+
+  const status = document.getElementById('pantry-status');
+  status.textContent = pantryIds.size > 0
+    ? `${pantryIds.size} ingrédient${pantryIds.size > 1 ? 's' : ''} dans ta caverne.`
+    : 'Ta caverne est vide pour l\'instant.';
+
+  container.innerHTML = '';
+  if (visible.length === 0) {
+    const empty = el('p', 'Aucun ingrédient ne correspond.');
+    empty.className = 'picker-empty';
+    container.append(empty);
+    return;
+  }
+
+  for (const [category, items] of groupByCategory(visible)) {
+    const title = el('h3', category);
+    title.className = 'category';
+    container.append(title);
+    const grid = el('div');
+    grid.className = 'checkbox-grid';
+    for (const ing of items) {
+      const selected = pantryIds.has(ing.id);
+      const wrapper = el('div');
+      wrapper.className = 'ingredient-choice';
+      if (selected) wrapper.classList.add('checked');
+
+      const label = el('label');
+      const checkbox = el('input');
+      checkbox.type = 'checkbox';
+      checkbox.value = ing.id;
+      checkbox.checked = selected;
+      label.append(checkbox, ` ${ing.name}`);
+
+      checkbox.onchange = () => {
+        wrapper.classList.toggle('checked', checkbox.checked);
+        if (checkbox.checked) {
+          pantryIds.add(ing.id);
+        } else {
+          pantryIds.delete(ing.id);
+        }
+        status.textContent = pantryIds.size > 0
+          ? `${pantryIds.size} ingrédient${pantryIds.size > 1 ? 's' : ''} dans ta caverne.`
+          : 'Ta caverne est vide pour l\'instant.';
+        schedulePantrySave();
+      };
+
+      wrapper.append(label);
+      grid.append(wrapper);
+    }
+    container.append(grid);
+  }
 }
 
 async function loadStepCatalog() {
@@ -394,8 +492,8 @@ function createImagePlaceholder() {
   return div;
 }
 
-// buttons : [{ label, className, onClick }]
-function renderRecipe(recipe, buttons = [], badge = null) {
+// buttons : [{ label, className, onClick }], badges : [texte, ...]
+function renderRecipe(recipe, buttons = [], badges = []) {
   const div = el('div');
   div.className = 'recipe';
   const title = el('strong', recipe.name);
@@ -416,10 +514,15 @@ function renderRecipe(recipe, buttons = [], badge = null) {
   } else {
     div.append(createImagePlaceholder());
   }
-  if (badge) {
-    const b = el('span', badge);
-    b.className = 'badge';
-    div.append(b);
+  if (badges.length > 0) {
+    const wrapper = el('div');
+    wrapper.className = 'badges';
+    for (const badge of badges) {
+      const b = el('span', badge);
+      b.className = 'badge';
+      wrapper.append(b);
+    }
+    div.append(wrapper);
   }
   const ingDiv = el('div');
   ingDiv.className = 'ing-list';
@@ -453,6 +556,18 @@ function renderRecipe(recipe, buttons = [], badge = null) {
   return div;
 }
 
+// Une recette est réalisable si tous ses ingrédients sont dans la caverne.
+function isFeasible(recipe) {
+  return recipe.ingredients.length > 0
+    && recipe.ingredients.every((ing) => pantryIds.has(ing.id));
+}
+
+// Réalisables d'abord (tri stable), quand la caverne n'est pas vide.
+function feasibleFirst(recipes) {
+  if (pantryIds.size === 0) return recipes;
+  return [...recipes].sort((a, b) => Number(isFeasible(b)) - Number(isFeasible(a)));
+}
+
 async function refreshMyRecipes() {
   myRecipes = await api.get('/api/my/recipes');
   const container = document.getElementById('my-recipes');
@@ -462,7 +577,7 @@ async function refreshMyRecipes() {
     empty.className = 'picker-empty';
     container.append(empty);
   }
-  for (const recipe of myRecipes.created) {
+  for (const recipe of feasibleFirst(myRecipes.created)) {
     container.append(renderRecipe(recipe, [{
       label: 'Supprimer',
       className: 'delete',
@@ -470,9 +585,10 @@ async function refreshMyRecipes() {
         await api.delete(`/api/my/recipes/${recipe.id}`);
         refreshAll();
       },
-    }]));
+    }], isFeasible(recipe) ? ['✓ Réalisable'] : []));
   }
-  for (const recipe of myRecipes.saved) {
+  for (const recipe of feasibleFirst(myRecipes.saved)) {
+    const badges = isFeasible(recipe) ? ['✓ Réalisable', 'catalogue'] : ['catalogue'];
     container.append(renderRecipe(recipe, [{
       label: 'Retirer de mes recettes',
       className: 'secondary',
@@ -480,43 +596,79 @@ async function refreshMyRecipes() {
         await api.delete(`/api/my/recipes/save/${recipe.id}`);
         refreshAll();
       },
-    }], 'catalogue'));
+    }], badges));
   }
   renderShoppingPicker();
   renderMyCreatedRecipes();
 }
 
-// --- Liste de courses ---
+// --- Liste de courses (persistée côté serveur) ---
 
 // Recettes affichées dans l'onglet courses (créées + choisies), index = dataset.index
 let shoppingRecipes = [];
+
+async function loadShopping() {
+  shoppingStore = await api.get('/api/my/shopping');
+}
+
+// Sélection persistée : lue depuis les lignes de recettes cochées.
+function readShoppingSelectionFromDom() {
+  return [...document.querySelectorAll('#shopping-recipes .shopping-recipe')]
+    .filter((row) => row.querySelector('input[type="checkbox"]').checked)
+    .map((row) => ({
+      source: row.dataset.source,
+      recipeId: Number(row.dataset.recipeId),
+      persons: Number(row.querySelector('input[type="number"]').value) || 1,
+    }));
+}
+
+let shoppingSelectionTimer = null;
+function scheduleShoppingSelectionSave() {
+  clearTimeout(shoppingSelectionTimer);
+  shoppingSelectionTimer = setTimeout(() => {
+    api.put('/api/my/shopping/selection', { selection: readShoppingSelectionFromDom() })
+      .catch((err) => console.error('Sauvegarde sélection courses :', err));
+  }, 400);
+}
 
 function renderShoppingPicker() {
   shoppingRecipes = [...myRecipes.created, ...myRecipes.saved];
   const container = document.getElementById('shopping-recipes');
   container.innerHTML = '';
-  document.getElementById('shopping-list').innerHTML = '';
   if (shoppingRecipes.length === 0) {
     const empty = el('p', 'Aucune recette disponible. Crée-en une ou choisis-en dans le catalogue !');
     empty.className = 'picker-empty';
     container.append(empty);
+    renderStoredShoppingList();
     return;
   }
+  // Restaure la sélection persistée (clé = source + id de recette).
+  const savedSelection = new Map(
+    shoppingStore.selection.map((entry) => [`${entry.source}:${entry.recipeId}`, entry])
+  );
   for (const [index, recipe] of shoppingRecipes.entries()) {
+    const source = index < myRecipes.created.length ? 'created' : 'catalog';
+    const saved = savedSelection.get(`${source}:${recipe.id}`);
+
     const row = el('div');
     row.className = 'shopping-recipe';
     row.dataset.index = index;
+    row.dataset.source = source;
+    row.dataset.recipeId = recipe.id;
 
     const label = el('label');
     const checkbox = el('input');
     checkbox.type = 'checkbox';
+    checkbox.checked = !!saved;
+    checkbox.onchange = scheduleShoppingSelectionSave;
     label.append(checkbox, ` ${recipe.name}`);
 
     const persons = el('input');
     persons.type = 'number';
     persons.min = '1';
     persons.step = '1';
-    persons.value = recipe.servings || 4;
+    persons.value = saved?.persons ?? recipe.servings ?? 4;
+    persons.onchange = scheduleShoppingSelectionSave;
 
     const personsLabel = el('span', 'pers.');
     personsLabel.className = 'shopping-persons';
@@ -524,6 +676,7 @@ function renderShoppingPicker() {
     row.append(label, persons, personsLabel);
     container.append(row);
   }
+  renderStoredShoppingList();
 }
 
 function roundQuantity(qty) {
@@ -531,83 +684,117 @@ function roundQuantity(qty) {
   return rounded;
 }
 
-function generateShoppingList() {
-  const error = document.getElementById('shopping-error');
-  error.textContent = '';
-  const rows = [...document.querySelectorAll('#shopping-recipes .shopping-recipe')];
-  const selected = rows
-    .filter((row) => row.querySelector('input[type="checkbox"]').checked)
-    .map((row) => ({
-      recipe: shoppingRecipes[Number(row.dataset.index)],
-      persons: Number(row.querySelector('input[type="number"]').value) || 1,
-    }));
+// Rend un item de liste : coche + libellé, coche persistée par PATCH.
+function renderShoppingItem(container, item, label) {
+  const row = el('div');
+  row.className = 'shopping-item';
+  const checkbox = el('input');
+  checkbox.type = 'checkbox';
+  checkbox.checked = !!item.checked;
+  checkbox.onchange = () => {
+    item.checked = checkbox.checked;
+    api.patch(`/api/my/shopping/items/${item.id}`, { checked: checkbox.checked })
+      .catch((err) => console.error('Coche liste de courses :', err));
+  };
+  const text = el('span', label);
+  row.append(checkbox, text);
+  container.append(row);
+}
 
+// Rend la liste stockée (regroupée par catégorie + section caverne).
+// Noms et catégories résolus via allIngredients (les items n'ont que des ids).
+function renderStoredShoppingList() {
   const container = document.getElementById('shopping-list');
   container.innerHTML = '';
-  if (selected.length === 0) {
+  if (shoppingStore.items.length === 0) return;
+
+  const infoById = new Map(allIngredients.map((ing) => [ing.id, ing]));
+  const enriched = shoppingStore.items.map((item) => ({
+    ...item,
+    name: infoById.get(item.id)?.name ?? `#${item.id}`,
+    category: infoById.get(item.id)?.category ?? 'Autre',
+  }));
+
+  const toBuy = enriched.filter((item) => !item.inPantry);
+  const fromPantry = enriched.filter((item) => item.inPantry);
+
+  const title = el('h2', '🛒 Ma liste de courses');
+  container.append(title);
+
+  const groups = new Map();
+  for (const item of toBuy) {
+    if (!groups.has(item.category)) groups.set(item.category, []);
+    groups.get(item.category).push(item);
+  }
+  for (const [category, categoryItems] of [...groups.entries()].sort(([a], [b]) => a.localeCompare(b, 'fr'))) {
+    const heading = el('h3', category);
+    heading.className = 'category';
+    container.append(heading);
+    for (const item of categoryItems.sort((a, b) => a.name.localeCompare(b.name, 'fr'))) {
+      const label = item.quantity != null ? `${item.name} — ${item.quantity} ${item.unit}` : item.name;
+      renderShoppingItem(container, item, label);
+    }
+  }
+
+  if (fromPantry.length > 0) {
+    const heading = el('h3', 'Déjà dans la caverne de mamie baba');
+    heading.className = 'category';
+    container.append(heading);
+    for (const item of fromPantry.sort((a, b) => a.name.localeCompare(b.name, 'fr'))) {
+      const label = item.quantity != null ? `${item.name} — ${item.quantity} ${item.unit}` : item.name;
+      renderShoppingItem(container, item, label);
+    }
+  }
+}
+
+async function generateShoppingList() {
+  const error = document.getElementById('shopping-error');
+  error.textContent = '';
+  const selection = readShoppingSelectionFromDom();
+  if (selection.length === 0) {
     error.textContent = 'Coche au moins une recette.';
     return;
   }
 
   const categoryById = new Map(allIngredients.map((ing) => [ing.id, ing.category]));
-  const withQty = new Map(); // id -> { name, unit, category, qty }
-  const withoutQty = new Map(); // id -> { name, category }
+  const aggregated = new Map(); // id -> { id, quantity|null, unit }
 
-  for (const { recipe, persons } of selected) {
-    const scale = persons / (recipe.servings || 4);
+  for (const entry of selection) {
+    const pool = entry.source === 'created' ? myRecipes.created : myRecipes.saved;
+    const recipe = pool.find((r) => r.id === entry.recipeId);
+    if (!recipe) continue;
+    const scale = entry.persons / (recipe.servings || 4);
     for (const ing of recipe.ingredients) {
-      const category = categoryById.get(ing.id) ?? 'Autre';
       if (ing.quantity == null) {
-        if (!withoutQty.has(ing.id)) withoutQty.set(ing.id, { name: ing.name, category });
+        if (!aggregated.has(ing.id)) aggregated.set(ing.id, { id: ing.id, quantity: null, unit: ing.unit });
         continue;
       }
-      const current = withQty.get(ing.id) ?? { name: ing.name, unit: ing.unit, category, qty: 0 };
-      current.qty += ing.quantity * scale;
-      withQty.set(ing.id, current);
+      const current = aggregated.get(ing.id) ?? { id: ing.id, quantity: 0, unit: ing.unit };
+      current.quantity += ing.quantity * scale;
+      aggregated.set(ing.id, current);
     }
   }
 
-  const items = [...withQty.values()].map((item) => ({ ...item, qty: roundQuantity(item.qty) }));
-  const groups = new Map();
-  for (const item of items) {
-    if (!groups.has(item.category)) groups.set(item.category, []);
-    groups.get(item.category).push(item);
-  }
+  // Déduction caverne : les ingrédients dispos partent dans la section
+  // « Déjà dans la caverne » (cochés d'office côté serveur).
+  const items = [...aggregated.values()].map((item) => ({
+    id: item.id,
+    quantity: item.quantity != null ? roundQuantity(item.quantity) : null,
+    unit: item.unit,
+    inPantry: pantryIds.has(item.id),
+  }));
 
-  const title = el('h2', '🛒 Ma liste de courses');
-  container.append(title);
-  for (const [category, categoryItems] of [...groups.entries()].sort(([a], [b]) => a.localeCompare(b, 'fr'))) {
-    const title = el('h3', category);
-    title.className = 'category';
-    container.append(title);
-    for (const item of categoryItems.sort((a, b) => a.name.localeCompare(b.name, 'fr'))) {
-      const row = el('div');
-      row.className = 'shopping-item';
-      const checkbox = el('input');
-      checkbox.type = 'checkbox';
-      const text = el('span', `${item.name} — ${item.qty} ${item.unit}`);
-      row.append(checkbox, text);
-      container.append(row);
-    }
-  }
-
-  if (withoutQty.size > 0) {
-    const title = el('h3', 'Selon les recettes (sans quantité)');
-    title.className = 'category';
-    container.append(title);
-    for (const item of [...withoutQty.values()].sort((a, b) => a.name.localeCompare(b.name, 'fr'))) {
-      const row = el('div');
-      row.className = 'shopping-item';
-      const checkbox = el('input');
-      checkbox.type = 'checkbox';
-      const text = el('span', item.name);
-      row.append(checkbox, text);
-      container.append(row);
-    }
-  }
+  await api.put('/api/my/shopping/selection', { selection });
+  await api.put('/api/my/shopping/items', { items });
+  await loadShopping();
+  renderStoredShoppingList();
 }
 
-document.getElementById('shopping-generate').onclick = generateShoppingList;
+document.getElementById('shopping-generate').onclick = () => {
+  generateShoppingList().catch((err) => {
+    document.getElementById('shopping-error').textContent = err.message;
+  });
+};
 
 let catalogCache = [];
 
@@ -662,10 +849,21 @@ document.getElementById('catalog-search').oninput = renderCatalogRecipes;
 async function refreshIngredients() {
   allIngredients = await api.get('/api/ingredients');
 
-  // Retire de la sélection les ingrédients qui n'existent plus
+  // Retire des sélections les ingrédients qui n'existent plus
   const knownIds = new Set(allIngredients.map((i) => i.id));
   for (const id of recipeSelection.keys()) {
     if (!knownIds.has(id)) recipeSelection.delete(id);
+  }
+  let pantryPruned = false;
+  for (const id of pantryIds) {
+    if (!knownIds.has(id)) {
+      pantryIds.delete(id);
+      pantryPruned = true;
+    }
+  }
+  if (pantryPruned) {
+    api.put('/api/my/pantry', { ingredientIds: [...pantryIds] })
+      .catch((err) => console.error('Sauvegarde caverne :', err));
   }
 
   // Liste des ingrédients (onglet gestion), groupée par catégorie
@@ -696,6 +894,9 @@ async function refreshIngredients() {
   }
 
   renderIngredientPicker();
+  renderPantryPicker();
+  // La liste stockée a besoin des noms/catégories d'ingrédients.
+  renderStoredShoppingList();
 }
 
 // --- Formulaires ---

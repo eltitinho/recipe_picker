@@ -90,7 +90,10 @@ export function createUsersDb(dbPath = ':memory:') {
   return db;
 }
 
-// Base personnelle d'un utilisateur : ses recettes + ses recettes choisies.
+// Base personnelle d'un utilisateur : ses recettes + ses recettes choisies +
+// sa caverne (ingrédients dispos) + sa liste de courses persistante.
+// pantry/shopping référencent les ids d'ingrédients du catalogue sans FK
+// (contraintes inter-bases impossibles), comme saved_recipes.
 export function createUserDb(dbPath = ':memory:') {
   const db = open(dbPath);
   db.exec(recipesDdl(false));
@@ -99,6 +102,25 @@ export function createUserDb(dbPath = ':memory:') {
     CREATE TABLE IF NOT EXISTS saved_recipes (
       catalog_recipe_id INTEGER PRIMARY KEY,
       saved_at TEXT NOT NULL DEFAULT CURRENT_TIMESTAMP
+    );
+
+    CREATE TABLE IF NOT EXISTS pantry (
+      ingredient_id INTEGER PRIMARY KEY
+    );
+
+    CREATE TABLE IF NOT EXISTS shopping_selection (
+      source TEXT NOT NULL,
+      recipe_id INTEGER NOT NULL,
+      persons INTEGER NOT NULL DEFAULT 4,
+      PRIMARY KEY (source, recipe_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS shopping_items (
+      ingredient_id INTEGER PRIMARY KEY,
+      quantity REAL,
+      unit TEXT NOT NULL DEFAULT 'g',
+      checked INTEGER NOT NULL DEFAULT 0,
+      in_pantry INTEGER NOT NULL DEFAULT 0
     );
   `);
   return db;
